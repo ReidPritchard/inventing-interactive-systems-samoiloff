@@ -1,0 +1,47 @@
+{
+  "version": "2.0.0",
+  "inputs": [
+    {
+      "id": "args",
+      "type": "promptString",
+      "description": "iis-final arguments (e.g. picam, 0 --no-display, photo.jpg)",
+      "default": "picam"
+    }
+  ],
+  "tasks": [
+    {
+      "label": "Pi: run",
+      "type": "shell",
+      "command": "scripts/pi run ${input:args}",
+      "problemMatcher": []
+    },
+    {
+      "label": "Pi: test",
+      "type": "shell",
+      "command": "scripts/pi test",
+      "group": "test",
+      "problemMatcher": []
+    },
+    {
+      "label": "Pi: setup",
+      "type": "shell",
+      "command": "scripts/pi setup",
+      "problemMatcher": []
+    },
+    {
+      "label": "Pi: start debug server",
+      "type": "shell",
+      "command": "scripts/pi debug ${input:args}",
+      "isBackground": true,
+      "problemMatcher": {
+        "owner": "pi-debug",
+        "pattern": { "regexp": "^__never_matches__$" },
+        "background": {
+          "activesBegin": "^",
+          "beginsPattern": "^",
+          "endsPattern": "debugpy: waiting for debugger"
+        }
+      }
+    }
+  ]
+}

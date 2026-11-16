@@ -1,0 +1,88 @@
+#!/usr/bin/env bash
+# Develop on the laptop, run on the Raspberry Pi.
+#
+#   scripts/pi setup            one-time: install apt deps on the Pi
+#   scripts/pi sync             copy the project to the Pi
+#   scripts/pi run [ARGS...]    sync, then run iis-final on the Pi (window forwarded over X11)
+#   scripts/pi test [ARGS...]   sync, then run pytest on the Pi
+#   scripts/pi debug [ARGS...]  sync, then run under debugpy; attach from VS Code ("Debug on Pi")
+#   scripts/pi shell            ssh into the project directory on the Pi
+#
+# On the Pi, dependencies come from apt rather than pip: picamera2 is built against
+# apt's numpy, and pip's numpy 2.x wheels would break it. The code runs straight from
+# src/ (PYTHONPATH), so nothing is installed and every sync takes effect immediately.
+#
+# Override the target with PI_HOST (default langer@LangFobDev.local) and PI_DIR
+# (default iis-final, relative to the Pi user's home).
+set -euo pipefail
+
+PI_HOST=${PI_HOST:-langer@LangFobDev.local}
+PI_DIR=${PI_DIR:-iis-final}
+DEBUG_PORT=${DEBUG_PORT:-5678}
+ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+
+APT_PACKAGES=(python3-numpy python3-opencv python3-picamera2 python3-pytest python3-debugpy python3-pip rsync)
+# Not packaged in apt. Installed per-user; it has no dependencies, so it cannot disturb apt's packages.
+PIP_PACKAGES=(rpi_ws281x)
+
+remote() { # remote [ssh options...] -- command
+    local opts=()
+    while [[ $1 != -- ]]; do opts+=("$1"); shift; done
+    shift
+    ssh "${opts[@]}" "$PI_HOST" "cd $PI_DIR && export PYTHONPATH=src && $*"
+}
+
+quote() { printf '%q ' "$@"; }
+
+wants_display() { # true unless the app args include --no-display
+    local arg
+    for arg in "$@"; do [[ $arg == --no-display ]] && return 1; done
+    return 0
+}
+
+sync() {
+    rsync -az --delete \
+        --exclude '__pycache__/' --exclude '.pytest_cache/' --exclude '*.pyc' \
+        "$ROOT/pyproject.toml" "$ROOT/src" "$ROOT/tests" "$PI_HOST:$PI_DIR/"
+}
+
+cmd=${1:-}
+shift || true
+case $cmd in
+    setup)
+        ssh "$PI_HOST" "sudo apt-get update && sudo apt-get install -y ${APT_PACKAGES[*]} && pip3 install --user --break-system-packages ${PIP_PACKAGES[*]} && mkdir -p $PI_DIR"
+        ;;
+    sync)
+        sync
+        ;;
+    run)
+        sync
+        if wants_display "$@"; then x11=(-Y); else x11=(); fi
+        remote -t "${x11[@]}" -- "exec python3 -m iis_final $(quote "$@")"
+        ;;
+    test)
+        sync
+        remote -t -- "exec python3 -m pytest $(quote "$@")"
+        ;;
+    debug)
+        sync
+        if wants_display "$@"; then x11=(-Y); else x11=(); fi
+        # debugpy listens only on the Pi's localhost; the SSH tunnel carries the connection.
+        # The marker is printed once debugpy is listening; the VS Code preLaunchTask waits for it.
+        launcher="import debugpy, runpy, sys
+debugpy.listen(('localhost', $DEBUG_PORT))
+print('debugpy: waiting for debugger on port $DEBUG_PORT', flush=True)
+debugpy.wait_for_client()
+sys.argv[0] = 'iis_final'
+runpy.run_module('iis_final', run_name='__main__', alter_sys=True)"
+        remote -t "${x11[@]}" -L "$DEBUG_PORT:localhost:$DEBUG_PORT" -- \
+            "exec python3 -Xfrozen_modules=off -c $(quote "$launcher") $(quote "$@")"
+        ;;
+    shell)
+        remote -t -Y -- 'exec $SHELL -l'
+        ;;
+    *)
+        sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//'
+        exit 1
+        ;;
+esac

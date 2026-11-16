@@ -1,0 +1,33 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Debug on Pi",
+      "type": "debugpy",
+      "request": "attach",
+      "preLaunchTask": "Pi: start debug server",
+      "connect": { "host": "localhost", "port": 5678 },
+      "pathMappings": [
+        { "localRoot": "${workspaceFolder}/src", "remoteRoot": "/home/langer/iis-final/src" }
+      ],
+      "justMyCode": true
+    },
+    {
+      "name": "Debug locally",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "iis_final",
+      "args": "${input:args}",
+      "console": "integratedTerminal",
+      "justMyCode": true
+    }
+  ],
+  "inputs": [
+    {
+      "id": "args",
+      "type": "promptString",
+      "description": "iis-final arguments (e.g. 0, photo.jpg, 0 --no-display)",
+      "default": "0"
+    }
+  ]
+}

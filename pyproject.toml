@@ -1,0 +1,23 @@
+[project]
+name = "iis-final"
+version = "0.1.0"
+description = "IIS final project (Raspberry Pi)"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "numpy>=2.4.6",
+    "opencv-python>=5.0.0.93",
+]
+
+[project.scripts]
+iis-final = "iis_final.main:main"
+
+[dependency-groups]
+dev = ["pytest>=8"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
