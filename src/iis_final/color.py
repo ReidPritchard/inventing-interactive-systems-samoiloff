@@ -4,23 +4,41 @@ import cv2
 import numpy as np
 
 
-# Function to isolate a region of interest (ROI) in the frame
-def isolate_roi(frame: np.ndarray, box: tuple[int, int, int, int]) -> np.ndarray:
-    """Return the region of interest (ROI) defined by the box."""
-    x0, y0, x1, y1 = box
-    return frame[y0:y1, x0:x1]
+def to_lab(bgr: np.ndarray) -> np.ndarray:
+    """BGR colors (0-255, any shape ending in 3) to (N, 3) float32 Lab with L in 0-100, where
+    Euclidean distance is Delta E 1976."""
+    # Float input must be scaled to 0-1 for cv2's Lab conversion (L then spans 0-100).
+    pixels = np.asarray(bgr, dtype=np.float32).reshape(-1, 1, 3) / 255.0
+    if len(pixels) == 0:  # cv2.cvtColor rejects empty input
+        return np.empty((0, 3), np.float32)
+    return cv2.cvtColor(pixels, cv2.COLOR_BGR2Lab).reshape(-1, 3)
 
 
-def center_box(frame: np.ndarray, frac: float = 0.2) -> tuple[int, int, int, int]:
-    """(x0, y0, x1, y1) of a centered square whose side is `frac` of the frame's shorter side."""
-    h, w = frame.shape[:2]
-    half = max(1, int(min(h, w) * frac / 2))
-    cy, cx = h // 2, w // 2
-    return cx - half, cy - half, cx + half, cy + half
+def from_lab(lab: np.ndarray) -> np.ndarray:
+    """CIE Lab colors (L 0-100, any shape ending in 3) to (N, 3) float BGR 0-255, clipped to the
+    sRGB gamut. The inverse of `to_lab`."""
+    pixels = np.asarray(lab, dtype=np.float32).reshape(-1, 1, 3)
+    if len(pixels) == 0:
+        return np.empty((0, 3), np.float32)
+    bgr = cv2.cvtColor(pixels, cv2.COLOR_Lab2BGR).reshape(-1, 3)
+    return np.clip(bgr * 255.0, 0, 255)
+
+
+def nearest_color(pixels: np.ndarray, colors: np.ndarray) -> np.ndarray:
+    """Index into `colors` of the perceptually closest color (Lab distance) for each pixel.
+
+    `pixels` is (N, 3) and `colors` (k, 3), both BGR 0-255; returns (N,) indices.
+    """
+    p = to_lab(pixels)
+    c = to_lab(colors)
+    distances = ((p[:, None, :] - c[None, :, :]) ** 2).sum(axis=2)
+    return distances.argmin(axis=1)
 
 
 # Attempt to find dominant color in the frame using k-means clustering
-def dominant_colors(frame: np.ndarray, k: int = 3) -> np.ndarray:
+def dominant_colors(
+    frame: np.ndarray, k: int = 3, tolerance: float = 20.0
+) -> np.ndarray:
     """Return up to `k` cluster colors (float BGR, 0-255), most common first."""
     # Reshape the frame to a 2D array of pixels
     pixels = frame.reshape(-1, 3).astype(np.float32)
@@ -31,10 +49,7 @@ def dominant_colors(frame: np.ndarray, k: int = 3) -> np.ndarray:
     k = min(k, len(pixels))
 
     # Convert BGR to Lab for perceptual color distance; k-means uses Euclidean distance.
-    # Float input must be scaled to 0-1 for cv2's Lab conversion (L then spans 0-100).
-    pixels = cv2.cvtColor(
-        (pixels / 255.0).reshape(-1, 1, 3), cv2.COLOR_BGR2Lab
-    ).reshape(-1, 3)
+    pixels = to_lab(pixels)
 
     # Use k-means clustering to find the dominant color; fixed seed keeps results stable.
     # cv2.kmeans has no warm-up cost and leaves no worker threads spinning between frames.
@@ -46,7 +61,6 @@ def dominant_colors(frame: np.ndarray, k: int = 3) -> np.ndarray:
     # Attempt to remove duplicate colors and/or group very similar colors together:
     # visit clusters largest first; each joins the first kept color within `tolerance` (Lab
     # distance, i.e. Delta E 1976) as a pixel-count-weighted mean, otherwise it is kept as new.
-    tolerance = 20.0  # FIXME: Deal with this magic number!!
     merged: list[np.ndarray] = []
     merged_counts: list[int] = []
     for i in np.argsort(counts)[::-1]:
@@ -75,30 +89,43 @@ def dominant_colors(frame: np.ndarray, k: int = 3) -> np.ndarray:
 # Given a color, attempt to find a color that conceals it
 def conceal_color(color: np.ndarray) -> np.ndarray:
     """Return a color that conceals the input color (float BGR, 0-255)."""
-    # Convert BGR to Lab in float so L is 0-100 (8-bit Lab scales L to 0-255 and overflows)
-    pixel = (np.asarray(color, dtype=np.float32) / 255.0).reshape(1, 1, 3)
-    lab = cv2.cvtColor(pixel, cv2.COLOR_BGR2Lab)
 
-    # Invert the L channel to get a concealing color
-    lab[..., 0] = 100.0 - lab[..., 0]
+    # For the conceal color, pick the highest of R, G, B, set the other two to 0
+    # and then scale the highest to 255
+    # This seems to work best for any concealable color
+    b, g, r = color
 
-    # Convert back to BGR; out-of-gamut results are clipped to 0-255
-    concealed_bgr = cv2.cvtColor(lab, cv2.COLOR_Lab2BGR).reshape(3)
-    return np.clip(concealed_bgr * 255.0, 0, 255).astype(np.float32)
+    conceal = np.zeros(3, dtype=np.float64)
+    if r >= g and r >= b:
+        conceal[2] = 255.0
+    elif g >= r and g >= b:
+        conceal[1] = 255.0
+    else:
+        conceal[0] = 255.0
+
+    return conceal
 
 
-# Given a frame and concealed color, simulate lighting the object with an LED of that color.
-# Light reflecting off a surface is multiplicative (reflectance * illuminant), not an additive
-# overlay, so treat the frame as the object's reflectance under white light and relight it.
-def conceal_frame(
-    frame: np.ndarray, concealed_color: np.ndarray, alpha: float = 0.9
-) -> np.ndarray:
-    """Relight the frame with a mix of white light (1 - alpha) and the concealed color (alpha)."""
-    # Per-channel illuminant gain: ambient white mixed with the LED color, each 0-1
-    led = np.asarray(concealed_color, dtype=np.float32) / 255.0
-    illuminant = (1.0 - alpha) + alpha * led
+# Calculate contrast ratio between color and its background
+def contrast_ratio(color: np.ndarray, background: np.ndarray) -> float:
+    """Return the contrast ratio between `color` and `background` (float BGR, 0-255)."""
 
-    # Reflected light = reflectance * illuminant, broadcast over every pixel
-    relit = frame.astype(np.float32) * illuminant
+    # Convert BGR to linear RGB (0-1) for luminance calculation
+    def linearize(c: np.ndarray) -> np.ndarray:
+        c = c / 255.0
+        return np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4)
 
-    return np.clip(np.rint(relit), 0, 255).astype(np.uint8)
+    color_lin = linearize(np.asarray(color, dtype=np.float32))
+    background_lin = linearize(np.asarray(background, dtype=np.float32))
+
+    # Calculate relative luminance
+    def luminance(c: np.ndarray) -> float:
+        return 0.2126 * c[2] + 0.7152 * c[1] + 0.0722 * c[0]
+
+    lum_color = luminance(color_lin)
+    lum_background = luminance(background_lin)
+
+    # Calculate contrast ratio
+    L1 = max(lum_color, lum_background)
+    L2 = min(lum_color, lum_background)
+    return (L1 + 0.05) / (L2 + 0.05)

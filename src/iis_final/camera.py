@@ -21,7 +21,7 @@ class FrameSource:
     def __init__(self, source: str):
         self.source = source
         self._cap: cv2.VideoCapture | None = None
-        self._picam: "Picamera2 | None" = None
+        self._picam: Picamera2 | None = None
 
     def __enter__(self) -> "FrameSource":
         try:
@@ -74,7 +74,7 @@ class FrameSource:
         else:
             raise RuntimeError("FrameSource must be opened before iterating.")
 
-    def lock_exposure(self, settle_frames: int = 30) -> None:
+    def lock_exposure(self, settle_frames: int = 60) -> None:
         """Let auto exposure and auto white balance converge, then freeze them.
 
         Call this under the lighting the locked values should hold for. Afterwards the camera no
@@ -82,9 +82,18 @@ class FrameSource:
         No-op for video files and still images.
         """
         if self._picam is not None:
+            # Enable auto exposure and auto white balance, let them settle, then freeze the values.
+            self._picam.set_controls(
+                {
+                    "AeEnable": True,
+                    "AwbEnable": True,
+                }
+            )
+
             for _ in range(settle_frames):
                 self._picam.capture_array()
             md = self._picam.capture_metadata()
+
             self._picam.set_controls(
                 {
                     "AeEnable": False,

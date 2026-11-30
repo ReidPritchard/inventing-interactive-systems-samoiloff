@@ -37,7 +37,7 @@ class LEDStrip:
 
     def set_color(self, color: tuple[int, int, int]):
         """Set the entire LED strip to a single BGR color (sRGB-encoded, as the camera sees it)."""
-        self.led_color = self.calibrate_color(color)
+        self.led_color = color
         b, g, r = self.led_color
         for i in range(self.num_leds):
             self._strip.setPixelColorRGB(i, r, g, b)
@@ -52,14 +52,3 @@ class LEDStrip:
         self.off()
         self._strip._cleanup()  # rpi_ws281x's only release call; it also runs from __del__
 
-    @staticmethod
-    def calibrate_color(color: tuple[int, int, int]) -> tuple[int, int, int]:
-        """Convert a color to a linearized calibrated color for the LED strip.
-
-        Camera and color.py values are gamma-encoded sRGB, but WS2812B duty cycle is linear in
-        emitted light, so undo the sRGB transfer curve; otherwise mid-tones come out too bright.
-        """
-        c = np.clip(np.asarray(color, dtype=np.float64) / 255.0, 0.0, 1.0)
-        linear = np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4)
-        b, g, r = (int(v) for v in np.rint(linear * 255.0))
-        return b, g, r

@@ -43,7 +43,7 @@ wants_display() { # true unless the app args include --no-display
 sync() {
     rsync -az --delete \
         --exclude '__pycache__/' --exclude '.pytest_cache/' --exclude '*.pyc' \
-        "$ROOT/pyproject.toml" "$ROOT/src" "$ROOT/tests" "$PI_HOST:$PI_DIR/"
+        "$ROOT/pyproject.toml" "$ROOT/src" "$PI_HOST:$PI_DIR/"
 }
 
 cmd=${1:-}
