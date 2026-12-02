@@ -4,7 +4,7 @@ import logging
 import cv2
 
 from iis_final.camera import FrameSource
-from iis_final.led import LEDStrip
+from iis_final.led import LEDStrip, NullLEDStrip
 from iis_final.modes import MODES, NO_CALIBRATION, Session
 
 log = logging.getLogger(__name__)
@@ -52,6 +52,11 @@ def main(argv: list[str] | None = None) -> int:
         help="log results instead of opening a window (headless)",
     )
     parser.add_argument(
+        "--no-leds",
+        action="store_true",
+        help="run without an LED strip (laptop): LED commands do nothing",
+    )
+    parser.add_argument(
         "--skip-calibration",
         action="store_true",
         help="start at the menu without calibrating (only calibrate and set_leds work until "
@@ -73,9 +78,9 @@ def main(argv: list[str] | None = None) -> int:
     log.info("Application starting with source %s", args.source)
 
     # Created here, not at import, so importing this module does not touch the hardware.
-    leds = LEDStrip(num_leds=200, data_pin=10)
+    leds = NullLEDStrip() if args.no_leds else LEDStrip(num_leds=200, data_pin=10)
     try:
-        leds.set_brightness(0.2)  # dim the LEDs so they don't overwhelm the camera
+        leds.set_brightness(1)  # dim the LEDs so they don't overwhelm the camera
 
         with FrameSource(args.source) as camera:
             # Lock with the LEDs on so the camera isn't overexposed when the LEDs are on

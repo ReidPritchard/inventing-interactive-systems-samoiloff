@@ -1,10 +1,12 @@
 # IIS Final Project
+
 # Samoiloff Effect Drawing Pad
+
 Reid Pritchard, Hannah Soria, Bobby Bourque
 
 # Summary
 
-The Samoiloff effect is a visual illusion where colors appear black in certain lights when they contain no frequencies to reflect into the observer's eye. 
+The Samoiloff effect is a visual illusion where colors appear black in certain lights when they contain no frequencies to reflect into the observer's eye.
 
 We created a lightbox-style drawing station with LEDs underneath a semi-transparent piece of acrylic that a user can draw on with Expo marker. There is a Raspberry Pi with a camera module pointed at the drawing surface which is calibrated to accurately sample the colors drawn. From there, the LEDs can be set to a color to either blend it into the background or have it stand out.
 
@@ -43,20 +45,19 @@ With [uv](https://docs.astral.sh/uv/):
 
 ```sh
 uv sync
-uv run iis-final
-uv run pytest
+uv run iis-final            # this will run on a Pi, but fail on a laptop because of missing LEDs
+uv run iis-final --no-leds  # but this will run on a laptop! Kinda neat but not super useful without the rig
+uv run iis-final --help     # see all the options for the program
+
 ```
 
 ## Developing on the Pi
 
 Edit on the laptop and let `scripts/pi` copy the code over and run it on the Pi over SSH
-(see [USB connection](#usb-connection-gadget-mode)):
 
 ```sh
 scripts/pi setup               # once: apt-installs numpy, opencv, picamera2, pytest, debugpy; pip-installs rpi_ws281x
-scripts/pi test                # sync + pytest on the Pi (extra args go to pytest)
 scripts/pi run picam           # sync + run; the OpenCV window is forwarded over X11 (ssh -Y)
-scripts/pi run picam --no-display
-scripts/pi debug picam         # sync + wait for a debugger (see below)
+scripts/pi run picam --help    # see all the options for the program
 scripts/pi shell               # ssh into ~/iis-final on the Pi
 ```

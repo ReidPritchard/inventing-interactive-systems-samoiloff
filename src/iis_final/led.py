@@ -52,3 +52,23 @@ class LEDStrip:
         self.off()
         self._strip._cleanup()  # rpi_ws281x's only release call; it also runs from __del__
 
+
+class NullLEDStrip:
+    """Stand-in for LEDStrip when no strip is attached (laptop, `--no-leds`): does nothing but
+    remember the last color."""
+
+    def __init__(self, num_leds: int = 0):
+        self.num_leds = num_leds
+        self.led_color = (0, 0, 0)
+
+    def set_brightness(self, brightness: float):
+        pass
+
+    def set_color(self, color: tuple[int, int, int]):
+        self.led_color = color
+
+    def off(self):
+        self.set_color((0, 0, 0))
+
+    def close(self):
+        pass
